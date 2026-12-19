@@ -1,0 +1,838 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- Gesundheitsdaten: Die Seite darf technisch keine Verbindung nach außen aufbauen. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' blob: data:; manifest-src 'self'; worker-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#f4f6f8" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#12171c" media="(prefers-color-scheme: dark)">
+<title>Rechnung → PDF</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b63b0'/%3E%3Cpath d='M18 10h20l10 10v34H18z' fill='%23fff'/%3E%3Cpath d='M24 28h18M24 36h18M24 44h11' stroke='%230b63b0' stroke-width='4'/%3E%3C/svg%3E">
+<style>
+:root {
+  --bg: #f4f6f8; --card: #fff; --text: #17202a; --muted: #56626e; --line: #d3dae1;
+  --accent: #0b63b0; --on-accent: #fff; --soft: #e3eefa; --danger: #b3261e; --danger-bg: #fdecea;
+  --ok: #17693a;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #12171c; --card: #1d242b; --text: #e8edf2; --muted: #a3afba; --line: #36414b;
+    --accent: #7cb8f5; --on-accent: #06233f; --soft: #22364a; --danger: #ffb4ab; --danger-bg: #43201d;
+    --ok: #86d9a5;
+  }
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0; min-height: 100dvh; display: flex; flex-direction: column;
+  background: var(--bg); color: var(--text);
+  font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+button, input { font: inherit; color: inherit; }
+button {
+  min-height: 48px; min-width: 48px; border: 1px solid var(--line); border-radius: 12px;
+  background: var(--card); cursor: pointer; touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+button:active:not(:disabled) { filter: brightness(.92); }
+button:disabled { opacity: .4; cursor: default; }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+.top { position: sticky; top: 0; z-index: 5; background: var(--bg); padding: max(12px, env(safe-area-inset-top)) 12px 12px; }
+.add { display: flex; gap: 12px; max-width: 960px; margin: 0 auto; }
+.add button {
+  flex: 1; min-height: 72px; padding: 8px; font-weight: 600; line-height: 1.25;
+  background: var(--soft); border-color: transparent;
+}
+main { flex: 1; width: 100%; max-width: 984px; margin: 0 auto; padding: 0 12px 20px; }
+
+.empty { text-align: center; color: var(--muted); padding: 40px 16px; border: 2px dashed var(--line); border-radius: 16px; margin-bottom: 20px; }
+.empty strong { display: block; color: var(--text); font-size: 1.1rem; margin-bottom: 6px; }
+.empty p { margin: 0 0 6px; }
+
+.error { display: flex; gap: 8px; align-items: flex-start; background: var(--danger-bg); color: var(--danger); border-radius: 12px; padding: 4px 4px 4px 14px; margin-bottom: 14px; }
+.error div { flex: 1; padding: 10px 0; white-space: pre-line; overflow-wrap: anywhere; }
+.error button { background: none; border: 0; }
+
+.grid { list-style: none; padding: 0; margin: 0 0 20px; display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(156px, 1fr)); }
+.page { position: relative; background: var(--card); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
+.page.drag { opacity: .4; }
+.page.over { outline: 3px solid var(--accent); }
+.thumb { display: block; width: 100%; aspect-ratio: 1; padding: 6px; border: 0; border-radius: 0; background: transparent; }
+.thumb img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.num { position: absolute; top: 8px; left: 8px; min-width: 28px; padding: 2px 8px; text-align: center; font-weight: 700; border-radius: 14px; background: var(--accent); color: var(--on-accent); pointer-events: none; }
+.page .del { position: absolute; top: 0; right: 0; border: 0; background: none; padding: 6px; }
+.del span { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; background: var(--card); border: 1px solid var(--line); color: var(--danger); }
+.tools { display: flex; border-top: 1px solid var(--line); }
+.tools button { flex: 1; border: 0; border-radius: 0; background: none; font-size: 1.25rem; }
+.busy .thumb { opacity: .35; }
+.busy::after {
+  content: ""; position: absolute; left: 50%; top: calc((100% - 48px) / 2); width: 32px; height: 32px; margin: -16px;
+  border: 4px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: spin 1s linear infinite; pointer-events: none;
+}
+@keyframes spin { to { transform: rotate(1turn); } }
+@media (prefers-reduced-motion: reduce) { .busy::after { animation-duration: 4s; } }
+
+.options { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px; display: grid; gap: 14px; }
+fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+legend, .label { padding: 0; margin-bottom: 6px; font-size: .9rem; color: var(--muted); display: block; }
+.seg { display: flex; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.seg label { flex: 1; position: relative; }
+.seg input { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; }
+.seg span { display: grid; place-items: center; min-height: 48px; }
+.seg label + label span { border-left: 1px solid var(--line); }
+.seg input:checked + span { background: var(--accent); color: var(--on-accent); font-weight: 600; }
+.seg input:focus-visible + span { outline: 3px solid var(--text); outline-offset: -5px; }
+.switch { display: flex; align-items: center; gap: 12px; min-height: 48px; cursor: pointer; }
+.switch div { flex: 1; }
+.switch small { display: block; color: var(--muted); }
+.switch input { width: 26px; height: 26px; accent-color: var(--accent); margin: 0 4px; }
+#name { width: 100%; min-height: 48px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); }
+
+.bar { position: sticky; bottom: 0; z-index: 5; background: var(--card); border-top: 1px solid var(--line); padding: 10px 12px max(12px, env(safe-area-inset-bottom)); }
+.bar > div { max-width: 960px; margin: 0 auto; }
+.info { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 0 12px; margin-bottom: 8px !important; font-size: .95rem; }
+#size { font-weight: 600; }
+#size.ok { color: var(--ok); }
+#orig { color: var(--muted); }
+progress { display: block; width: 100%; height: 6px; margin-bottom: 8px; accent-color: var(--accent); }
+#main { width: 100%; min-height: 60px; font-size: 1.12rem; font-weight: 700; background: var(--accent); color: var(--on-accent); border-color: transparent; }
+.row { display: flex; gap: 10px; margin-top: 10px !important; }
+.row button { flex: 1; }
+#reset.sure { background: var(--danger-bg); color: var(--danger); border-color: var(--danger); font-weight: 600; }
+
+.toast { position: absolute; left: 12px; right: 12px; bottom: calc(100% + 12px); max-width: 460px !important; display: flex; align-items: center; gap: 8px; padding: 4px 6px 4px 16px; border-radius: 12px; background: var(--text); color: var(--bg); box-shadow: 0 4px 16px #0005; }
+.toast span { flex: 1; padding: 10px 0; }
+.toast button { background: none; border: 0; font-weight: 700; padding: 0 12px; text-decoration: underline; }
+
+dialog { width: 100vw; height: 100dvh; max-width: none; max-height: none; border: 0; padding: 0; background: #101418; color: #fff; }
+dialog[open] { display: flex; flex-direction: column; }
+.stage { flex: 1; min-height: 0; container-type: size; position: relative; overflow: hidden; }
+.stage img { position: absolute; left: 50%; top: 50%; width: 100cqw; height: 100cqh; object-fit: contain; translate: -50% -50%; }
+.stage img.odd { width: 100cqh; height: 100cqw; }
+.pv { display: flex; gap: 10px; padding: 10px 12px max(12px, env(safe-area-inset-bottom)); }
+.pv button { flex: 1; background: #262e36; border-color: #46525d; color: #fff; }
+
+#drop { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; font-size: 1.4rem; font-weight: 700; background: color-mix(in srgb, var(--soft) 92%, transparent); border: 4px dashed var(--accent); pointer-events: none; }
+</style>
+</head>
+<body>
+<h1 class="vh">Rechnung → PDF</h1>
+<header class="top">
+  <div class="add">
+    <button id="camBtn" type="button">📷 Foto aufnehmen</button>
+    <button id="galBtn" type="button">🖼️ Aus Galerie</button>
+  </div>
+  <input id="cam" type="file" accept="image/*" capture="environment" hidden>
+  <input id="gal" type="file" accept="image/*" multiple hidden>
+</header>
+
+<main>
+  <div id="error" class="error" role="alert" hidden><div></div><button type="button" aria-label="Hinweis schließen">✕</button></div>
+  <section id="empty" class="empty">
+    <strong>Noch keine Seiten</strong>
+    <p>Rechnung fotografieren oder Bilder auswählen. Jedes Foto wird eine PDF-Seite.</p>
+    <p id="deskHint" hidden>Bilder kannst du auch hierher ziehen oder mit Strg+V einfügen.</p>
+    <p>Alles bleibt auf diesem Gerät.</p>
+  </section>
+  <ol id="grid" class="grid" aria-label="Seiten" hidden></ol>
+  <section class="options" aria-label="Einstellungen">
+    <fieldset>
+      <legend>Qualität</legend>
+      <div class="seg">
+        <label><input type="radio" name="q" value="klein"><span>Klein</span></label>
+        <label><input type="radio" name="q" value="email" checked><span>E-Mail</span></label>
+        <label><input type="radio" name="q" value="hoch"><span>Hoch</span></label>
+      </div>
+    </fieldset>
+    <label class="switch">
+      <div>Dokumentmodus<small>Graustufen, hellerer Hintergrund, dunklerer Text</small></div>
+      <input id="doc" type="checkbox">
+    </label>
+    <div>
+      <label class="label" for="name">Dateiname</label>
+      <input id="name" type="text" autocomplete="off" spellcheck="false" enterkeyhint="done">
+    </div>
+  </section>
+</main>
+
+<footer id="bar" class="bar" hidden>
+  <div id="toast" class="toast" role="status" hidden><span></span><button type="button"></button></div>
+  <div class="info" aria-live="polite"><span id="size"></span><span id="orig"></span></div>
+  <div><progress id="progress" aria-label="Fotos werden verarbeitet" hidden></progress></div>
+  <div><button id="main" type="button"></button></div>
+  <div class="row">
+    <button id="download" type="button">Nur herunterladen</button>
+    <button id="reset" type="button">Neu</button>
+  </div>
+</footer>
+
+<dialog id="preview" aria-label="Seitenvorschau">
+  <div class="stage"><img alt="Große Vorschau"></div>
+  <div class="pv">
+    <button id="pvRotate" type="button">⟳ Drehen</button>
+    <button id="pvClose" type="button">Schließen</button>
+  </div>
+</dialog>
+<div id="drop" hidden>Bilder hier ablegen</div>
+
+<script>
+(() => {
+'use strict';
+
+/* ---------- Einstellungen & Zustand ---------- */
+
+// max: Zielgröße pro Seite in Byte. Wird sie überschritten, sinkt die Qualität schrittweise bis min.
+const PRESETS = {
+  klein: { side: 1240, quality: 0.55, min: 0.35, max: 120 * 1024 },
+  email: { side: 1650, quality: 0.65, min: 0.4, max: 250 * 1024 },
+  hoch: { side: 2400, quality: 0.8, min: 0.8, max: Infinity },
+};
+const THUMB = 400;
+const $ = id => document.getElementById(id);
+const isMobile = navigator.userAgentData?.mobile || /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
+
+// Seite: { id, file, name, origSize, rot, key, blob, w, h, comps, thumbUrl, el }
+// file ist nur ein Verweis auf die Datei; dekodierte Originale werden sofort wieder freigegeben.
+let pages = [];
+let nextId = 1;
+let quality = 'email';
+let docMode = false;
+let running = null;      // Promise der laufenden Verarbeitung
+let exported = null;     // { size, how } nach erfolgreichem Export, null nach jeder Änderung
+let waitingExport = false;
+let shareRetry = false;
+
+try {
+  const q = localStorage.getItem('quality');
+  if (Object.hasOwn(PRESETS, q ?? '')) quality = q;
+  docMode = localStorage.getItem('docMode') === '1';
+} catch { /* localStorage kann gesperrt sein */ }
+const save = (k, v) => { try { localStorage.setItem(k, v); } catch { /* egal */ } };
+
+/* ---------- Bildverarbeitung ---------- */
+
+async function decode(blob) {
+  try {
+    return await createImageBitmap(blob, { imageOrientation: 'from-image' });
+  } catch {
+    // Manche Formate (z. B. SVG) kann nur das <img>-Element; EXIF wird auch dort beachtet.
+    const url = URL.createObjectURL(blob);
+    try {
+      const img = new Image();
+      img.src = url;
+      await img.decode();
+      return img;
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  }
+}
+
+function canvasOf(w, h) {
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  return c;
+}
+const free = c => { c.width = c.height = 0; };
+
+// Verkleinert in Halbierungsschritten, damit feiner Text nicht ausfranst.
+function scaleTo(src, sw, sh, side) {
+  const f = Math.min(1, side / Math.max(sw, sh));
+  const w = Math.max(1, Math.round(sw * f)), h = Math.max(1, Math.round(sh * f));
+  let cur = src, cw = sw, ch = sh;
+  for (;;) {
+    const last = cw <= w * 2 && ch <= h * 2;
+    const nw = last ? w : Math.max(w, Math.ceil(cw / 2)), nh = last ? h : Math.max(h, Math.ceil(ch / 2));
+    const c = canvasOf(nw, nh);
+    const ctx = c.getContext('2d');
+    if (!ctx) throw new Error('Canvas nicht verfügbar');
+    ctx.fillStyle = '#fff';             // transparente PNGs auf Weiß
+    ctx.fillRect(0, 0, nw, nh);
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(cur, 0, 0, cw, ch, 0, 0, nw, nh);
+    if (cur !== src) free(cur); else src.close?.();
+    cur = c; cw = nw; ch = nh;
+    if (last) return c;
+  }
+}
+
+// Graustufen plus Kontrast: Papier wird weiß (auch im Schatten), Text dunkler.
+function documentFilter(canvas) {
+  const W = canvas.width, H = canvas.height, ctx = canvas.getContext('2d');
+  const img = ctx.getImageData(0, 0, W, H), d = img.data;
+  const percentile = (hist, p) => {
+    const goal = hist.reduce((a, b) => a + b, 0) * p;
+    let i = 0;
+    for (let sum = hist[0]; sum < goal && i < 255;) sum += hist[++i];
+    return i;
+  };
+
+  // Helligkeit des Papiers je Kachel bestimmen
+  const cell = Math.max(16, Math.ceil(Math.max(W, H) / 32));
+  const gw = Math.ceil(W / cell), gh = Math.ceil(H / cell);
+  const hists = Array.from({ length: gw * gh }, () => new Uint32Array(256));
+  const all = new Uint32Array(256);
+  for (let y = 0, i = 0; y < H; y++) {
+    const row = Math.floor(y / cell) * gw;
+    for (let x = 0; x < W; x++, i += 4) {
+      const v = (d[i] * 77 + d[i + 1] * 150 + d[i + 2] * 29) >> 8;
+      d[i] = v;
+      hists[row + Math.floor(x / cell)][v]++;
+      all[v]++;
+    }
+  }
+  const raw = hists.map(h => percentile(h, 0.7));
+  const white = raw.slice().sort((a, b) => a - b)[Math.floor(raw.length * 0.8)];
+  const dark = percentile(all, 0.005);
+  const usable = white - dark > 40;        // fast einfarbige Bilder nicht verfälschen
+  const black = dark + (white - dark) * 0.12;
+  // Nach unten begrenzt, damit dunkle Flächen (Logo, Tisch) dunkel bleiben; danach geglättet
+  const floor = raw.map(v => Math.max(v, white * 0.6));
+  const at = (g, x, y) => g[Math.min(gh - 1, Math.max(0, y)) * gw + Math.min(gw - 1, Math.max(0, x))];
+  const paper = floor.map((_, i) => {
+    let sum = 0;
+    for (let y = -1; y <= 1; y++) for (let x = -1; x <= 1; x++) sum += at(floor, i % gw + x, Math.floor(i / gw) + y);
+    return sum / 9;
+  });
+
+  for (let y = 0, i = 0; y < H; y++) {
+    const gy = (y + 0.5) / cell - 0.5, y0 = Math.floor(gy), fy = gy - y0;
+    let gxOld = NaN, left = 0, right = 0;
+    for (let x = 0; x < W; x++, i += 4) {
+      let v = d[i];
+      if (usable) {
+        const gx = (x + 0.5) / cell - 0.5, x0 = Math.floor(gx);
+        if (x0 !== gxOld) {
+          gxOld = x0;
+          left = at(paper, x0, y0) * (1 - fy) + at(paper, x0, y0 + 1) * fy;
+          right = at(paper, x0 + 1, y0) * (1 - fy) + at(paper, x0 + 1, y0 + 1) * fy;
+        }
+        const bg = (left + (right - left) * (gx - x0)) * 0.92;   // Papierrauschen landet auf reinem Weiß
+        v = (v - black) * 255 / Math.max(1, bg - black);
+      }
+      d[i] = d[i + 1] = d[i + 2] = v;       // Uint8ClampedArray begrenzt auf 0–255
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+}
+
+const toJpeg = (canvas, q) => new Promise((ok, fail) =>
+  canvas.toBlob(b => b && b.type === 'image/jpeg' ? ok(b) : fail(new Error('JPEG-Kodierung fehlgeschlagen')), 'image/jpeg', q));
+
+// Maße und Farbkanäle stehen im SOF-Segment des JPEG.
+async function jpegInfo(blob) {
+  const b = new Uint8Array(await blob.arrayBuffer());
+  for (let i = 2; i + 9 < b.length && b[i] === 0xff;) {
+    const m = b[i + 1];
+    if (m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc)
+      return { h: b[i + 5] << 8 | b[i + 6], w: b[i + 7] << 8 | b[i + 8], comps: b[i + 9] };
+    i += 2 + (b[i + 2] << 8 | b[i + 3]);
+  }
+  throw new Error('Ungültiges JPEG');
+}
+
+async function compress(source, preset, doc) {
+  const bmp = await decode(source);
+  const w = bmp.naturalWidth || bmp.width, h = bmp.naturalHeight || bmp.height;
+  if (!w || !h) throw new Error('Leeres Bild');
+  const canvas = scaleTo(bmp, w, h, preset.side);
+  try {
+    if (doc) documentFilter(canvas);
+    // Der höhere Kontrast kostet Bytes, verträgt dafür bei gleicher Lesbarkeit eine gröbere Stufe.
+    let q = preset.quality - (doc ? 0.2 : 0);
+    let blob = await toJpeg(canvas, q);
+    while (blob.size > preset.max && q > preset.min) {
+      q = Math.max(preset.min, q - 0.08);
+      blob = await toJpeg(canvas, q);
+    }
+    const thumb = scaleTo(canvas, canvas.width, canvas.height, THUMB);
+    const thumbBlob = await toJpeg(thumb, 0.7);
+    free(thumb);
+    return { blob, thumbBlob, ...await jpegInfo(blob) };
+  } finally {
+    free(canvas);
+  }
+}
+
+/* ---------- Warteschlange: immer nur ein Bild gleichzeitig ---------- */
+
+const settingsKey = () => quality + (docMode ? '+doc' : '');
+const pending = () => pages.filter(p => p.key !== settingsKey());
+
+async function work() {
+  for (let p; (p = pending()[0]);) {
+    const key = settingsKey(), preset = PRESETS[quality], doc = docMode;
+    let result = null;
+    try {
+      result = await compress(p.file, preset, doc);
+    } catch (e) {
+      console.warn('Bild nicht verarbeitet:', e);
+      // Datei inzwischen nicht mehr lesbar? Dann mit der schon komprimierten Fassung weiterarbeiten.
+      if (p.blob) {
+        p.file = p.blob;
+        try { result = await compress(p.file, preset, doc); } catch { /* alte Fassung behalten */ }
+        p.key = key;
+      } else {
+        drop(p);
+        showError(readError(p));
+      }
+    }
+    if (result) {
+      if (p.thumbUrl) URL.revokeObjectURL(p.thumbUrl);
+      p.blob = result.blob; p.w = result.w; p.h = result.h; p.comps = result.comps;
+      p.thumbUrl = URL.createObjectURL(result.thumbBlob);
+      p.key = key;
+      p.el.querySelector('img').src = p.thumbUrl;
+    }
+    render();
+  }
+}
+
+function process() {
+  running ??= work().finally(() => { running = null; render(); });
+  render();
+  return running;
+}
+
+function readError(p) {
+  const heic = /\.hei[cf]$/i.test(p.name) || /hei[cf]/i.test(p.file.type);
+  return heic
+    ? `„${p.name}“ ist ein HEIC-Foto, das dieser Browser nicht lesen kann. Bitte als JPEG speichern (Samsung-Kamera: Einstellungen → Erweiterte Bildoptionen → „Bilder mit hoher Effizienz“ aus).`
+    : `„${p.name}“ konnte nicht gelesen werden und wurde übersprungen.`;
+}
+
+/* ---------- PDF-Writer ---------- */
+
+// Baut das PDF synchron aus den fertigen JPEG-Blobs (DCTDecode, keine Neukodierung).
+function buildPdf(list, title) {
+  const A4 = [595, 842], MARGIN = 20;
+  const parts = [], offsets = [0];
+  let pos = 0;
+  const put = x => {
+    const part = typeof x === 'string' ? Uint8Array.from(x, c => c.charCodeAt(0)) : x;
+    parts.push(part);
+    pos += part.size ?? part.length;
+  };
+  const obj = (n, body) => { offsets[n] = pos; put(`${n} 0 obj\n${body}\nendobj\n`); };
+  const num = x => String(+x.toFixed(3));
+  const hex = s => '<FEFF' + Array.from({ length: s.length }, (_, i) =>
+    s.charCodeAt(i).toString(16).padStart(4, '0')).join('').toUpperCase() + '>';
+  const p2 = x => String(x).padStart(2, '0');
+  const t = new Date(), off = -t.getTimezoneOffset(), abs = Math.abs(off);
+  const date = `(D:${t.getFullYear()}${p2(t.getMonth() + 1)}${p2(t.getDate())}${p2(t.getHours())}${p2(t.getMinutes())}${p2(t.getSeconds())}` +
+    `${off < 0 ? '-' : '+'}${p2(Math.floor(abs / 60))}'${p2(abs % 60)}')`;
+
+  put('%PDF-1.4\n%\xE2\xE3\xCF\xD3\n');
+  obj(1, '<< /Type /Catalog /Pages 2 0 R /ViewerPreferences << /DisplayDocTitle true >> >>');
+  obj(2, `<< /Type /Pages /Count ${list.length} /Kids [${list.map((_, i) => `${4 + i * 3} 0 R`).join(' ')}] >>`);
+  obj(3, `<< /Title ${hex(title)} /CreationDate ${date} /ModDate ${date} /Producer ${hex('Rechnung → PDF')} >>`);
+
+  list.forEach((p, i) => {
+    const n = 4 + i * 3, odd = p.rot % 180 !== 0;
+    const iw = odd ? p.h : p.w, ih = odd ? p.w : p.h;     // Maße nach der Drehung
+    const [pw, ph] = iw > ih ? [A4[1], A4[0]] : A4;
+    const s = Math.min((pw - 2 * MARGIN) / iw, (ph - 2 * MARGIN) / ih);
+    const w = iw * s, h = ih * s, x = (pw - w) / 2, y = (ph - h) / 2;
+    const matrix = {
+      0: [w, 0, 0, h, x, y],
+      90: [0, -h, w, 0, x, y + h],
+      180: [-w, 0, 0, -h, x + w, y + h],
+      270: [0, h, -w, 0, x + w, y],
+    }[p.rot];
+    const content = `q ${matrix.map(num).join(' ')} cm /Im Do Q`;
+    const cs = { 1: '/DeviceGray', 3: '/DeviceRGB', 4: '/DeviceCMYK' }[p.comps];
+    obj(n, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pw} ${ph}] /Resources << /XObject << /Im ${n + 2} 0 R >> >> /Contents ${n + 1} 0 R >>`);
+    obj(n + 1, `<< /Length ${content.length} >>\nstream\n${content}\nendstream`);
+    offsets[n + 2] = pos;
+    put(`${n + 2} 0 obj\n<< /Type /XObject /Subtype /Image /Width ${p.w} /Height ${p.h} /ColorSpace ${cs} /BitsPerComponent 8 /Filter /DCTDecode /Length ${p.blob.size} >>\nstream\n`);
+    put(p.blob);
+    put('\nendstream\nendobj\n');
+  });
+
+  const xref = pos;
+  put(`xref\n0 ${offsets.length}\n0000000000 65535 f \n` +
+    offsets.slice(1).map(o => `${String(o).padStart(10, '0')} 00000 n \n`).join('') +
+    `trailer\n<< /Size ${offsets.length} /Root 1 0 R /Info 3 0 R >>\nstartxref\n${xref}\n%%EOF\n`);
+  return parts;
+}
+
+/* ---------- Export ---------- */
+
+function defaultName() {
+  const d = new Date();
+  return `Rechnung_${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}.pdf`;
+}
+function fileName() {
+  const base = $('name').value.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').trim().replace(/(\.pdf)+$/i, '').replace(/[. ]+$/, '');
+  return base ? base + '.pdf' : defaultName();
+}
+
+async function exportPdf(share) {
+  if (waitingExport || !pages.length) return;
+  waitingExport = true;
+  render();
+  try {
+    while (pending().length) await process();
+    if (!pages.length) return;
+    const name = fileName();
+    $('name').value = name;
+    const snapshot = pages.map(p => p.id + ':' + p.rot + ':' + p.key).join();
+    const file = new File(buildPdf(pages, name), name, { type: 'application/pdf' });
+    let how = 'Heruntergeladen';
+    if (share && navigator.canShare?.({ files: [file] })) {
+      try {
+        await navigator.share({ files: [file], title: name.replace(/\.pdf$/, '') });
+        how = 'Geteilt';
+      } catch (e) {
+        if (e.name === 'AbortError') return;             // Nutzer hat das Menü geschlossen
+        if (e.name === 'NotAllowedError' && !shareRetry) {
+          // Die Verarbeitung dauerte länger, als Android den Tap gelten lässt.
+          shareRetry = true;
+          toast('PDF ist fertig. Bitte noch einmal auf „Jetzt teilen“ tippen.');
+          return;
+        }
+        download(file);
+        toast('Teilen war nicht möglich. Das PDF wurde heruntergeladen.');
+      }
+    } else {
+      download(file);
+    }
+    shareRetry = false;
+    // Wurde während des Teilens etwas geändert, gilt der Stand nicht als exportiert.
+    if (snapshot === pages.map(p => p.id + ':' + p.rot + ':' + p.key).join()) exported = { size: file.size, how };
+  } catch (e) {
+    console.error(e);
+    showError('Das PDF konnte nicht erstellt werden. Bitte noch einmal versuchen.');
+  } finally {
+    waitingExport = false;
+    render();
+  }
+}
+
+function download(file) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(file);
+  a.download = file.name;
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+}
+
+/* ---------- Seiten ---------- */
+
+function touch() { exported = null; shareRetry = false; }
+
+function addFiles(files) {
+  const list = [...files];
+  if (!list.length) return;
+  for (const file of list) {
+    const p = { id: nextId++, file, name: file.name || 'Bild', origSize: file.size, rot: 0, key: null, blob: null, thumbUrl: null };
+    p.el = makeCard(p);
+    pages.push(p);
+  }
+  touch();
+  process();
+}
+
+// Entfernt ohne Freigabe der Vorschau, damit „Rückgängig“ möglich bleibt.
+function drop(p) {
+  const i = pages.indexOf(p);
+  if (i >= 0) pages.splice(i, 1);
+  p.el.remove();
+  return i;
+}
+const release = p => { if (p.thumbUrl) URL.revokeObjectURL(p.thumbUrl); p.thumbUrl = null; };
+
+function removePage(p) {
+  const i = drop(p);
+  if (i < 0) return;
+  touch();
+  render();
+  toast(`Seite ${i + 1} gelöscht.`, 'Rückgängig', () => {
+    pages.splice(Math.min(i, pages.length), 0, p);
+    touch();
+    process();
+  }, () => release(p));
+}
+
+function movePage(p, to) {
+  const from = pages.indexOf(p);
+  if (from < 0 || to < 0 || to >= pages.length || to === from) return;
+  pages.splice(from, 1);
+  pages.splice(to, 0, p);
+  touch();
+  render();
+}
+
+function rotatePage(p) {
+  p.rot = (p.rot + 90) % 360;
+  touch();
+  render();
+}
+
+function makeCard(p) {
+  const li = document.createElement('li');
+  li.className = 'page';
+  li.innerHTML = `<button type="button" class="thumb" data-a="view"><img alt="" draggable="false"></button>
+    <span class="num"></span>
+    <button type="button" class="del" data-a="del"><span aria-hidden="true">✕</span></button>
+    <div class="tools"><button type="button" data-a="left">←</button><button type="button" data-a="rot">⟳</button><button type="button" data-a="right">→</button></div>`;
+  li.addEventListener('click', e => {
+    const btn = e.target.closest('button');
+    if (!btn) return;
+    const i = pages.indexOf(p);
+    switch (btn.dataset.a) {
+      case 'view': openPreview(p); break;
+      case 'del': removePage(p); break;
+      case 'rot': rotatePage(p); break;
+      case 'left': movePage(p, i - 1); btn.focus({ preventScroll: true }); break;
+      case 'right': movePage(p, i + 1); btn.focus({ preventScroll: true }); break;
+    }
+  });
+  if (!isMobile) {
+    li.draggable = true;
+    li.addEventListener('dragstart', e => {
+      dragged = p;
+      e.dataTransfer.effectAllowed = 'move';
+      e.dataTransfer.setData('text/plain', '');
+      li.classList.add('drag');
+    });
+    li.addEventListener('dragend', () => { dragged = null; li.classList.remove('drag'); clearOver(); });
+    li.addEventListener('dragover', e => {
+      if (!dragged || dragged === p) return;
+      e.preventDefault();
+      clearOver();
+      li.classList.add('over');
+    });
+    li.addEventListener('dragleave', () => li.classList.remove('over'));
+    li.addEventListener('drop', e => {
+      if (!dragged) return;
+      e.preventDefault();
+      clearOver();
+      movePage(dragged, pages.indexOf(p));
+    });
+  }
+  return li;
+}
+let dragged = null;
+const clearOver = () => document.querySelectorAll('.over').forEach(x => x.classList.remove('over'));
+
+/* ---------- Anzeige ---------- */
+
+function bytes(n) {
+  return n < 1024 * 1024
+    ? Math.max(1, Math.round(n / 1024)) + ' KB'
+    : (n / 1048576).toLocaleString('de-DE', { maximumFractionDigits: 1 }) + ' MB';
+}
+
+function render() {
+  const todo = pending(), total = pages.length, has = total > 0;
+  $('empty').hidden = has;
+  $('grid').hidden = !has;
+  $('bar').hidden = !has && $('toast').hidden;
+  for (const el of document.querySelectorAll('#bar > div:not(.toast)')) el.hidden = !has;
+
+  pages.forEach((p, i) => {
+    const el = p.el, grid = $('grid'), q = a => el.querySelector(`[data-a=${a}]`);
+    if (grid.children[i] !== el) grid.insertBefore(el, grid.children[i] ?? null);
+    el.classList.toggle('busy', p.key !== settingsKey());
+    el.querySelector('.num').textContent = i + 1;
+    const img = el.querySelector('img');
+    img.style.rotate = p.rot + 'deg';
+    img.style.visibility = p.thumbUrl ? '' : 'hidden';
+    q('view').disabled = !p.blob;
+    q('left').disabled = i === 0;
+    q('right').disabled = i === total - 1;
+    q('view').setAttribute('aria-label', `Seite ${i + 1} groß anzeigen`);
+    q('del').setAttribute('aria-label', `Seite ${i + 1} löschen`);
+    q('rot').setAttribute('aria-label', `Seite ${i + 1} um 90 Grad drehen`);
+    q('left').setAttribute('aria-label', `Seite ${i + 1} nach vorne schieben`);
+    q('right').setAttribute('aria-label', `Seite ${i + 1} nach hinten schieben`);
+  });
+
+  const label = total === 1 ? '1 Seite' : `${total} Seiten`;
+  const done = pages.filter(p => p.key === settingsKey());
+  let size;
+  if (exported) {
+    size = `✓ ${exported.how} · ${label} · ${bytes(exported.size)}`;
+  } else if (done.length) {
+    const avg = done.reduce((s, p) => s + p.blob.size, 0) / done.length;
+    size = `${label} · ca. ${bytes(avg * total + 900 + total * 600)}`;
+  } else {
+    size = `${label} · wird berechnet …`;
+  }
+  $('size').textContent = size;
+  $('size').classList.toggle('ok', !!exported);
+  $('orig').textContent = `Originale: ${bytes(pages.reduce((s, p) => s + p.origSize, 0))}`;
+
+  $('progress').hidden = !todo.length;
+  $('progress').max = total || 1;
+  $('progress').value = total - todo.length;
+
+  const main = $('main');
+  main.disabled = $('download').disabled = waitingExport;
+  main.textContent = waitingExport && todo.length ? `Foto ${total - todo.length + 1} von ${total} wird verarbeitet …`
+    : shareRetry ? 'Jetzt teilen'
+    : isMobile ? 'PDF erstellen & teilen' : 'PDF erstellen & herunterladen';
+}
+
+let toastTimer = 0, toastClose = null;
+function hideToast(undone) {
+  clearTimeout(toastTimer);
+  $('toast').hidden = true;
+  const close = toastClose;
+  toastClose = null;
+  if (!undone) close?.();
+  render();
+}
+function toast(text, action, onAction, onClose) {
+  hideToast();
+  const [span, btn] = $('toast').children;
+  span.textContent = text;
+  btn.hidden = !action;
+  btn.textContent = action ?? '';
+  btn.onclick = () => { hideToast(true); onAction?.(); };
+  toastClose = onClose ?? null;
+  $('toast').hidden = false;
+  toastTimer = setTimeout(hideToast, 6000);
+  render();
+}
+
+function showError(text) {
+  const div = $('error').firstElementChild;
+  div.textContent = $('error').hidden ? text : div.textContent + '\n' + text;
+  $('error').hidden = false;
+}
+const clearError = () => { $('error').hidden = true; };
+$('error').lastElementChild.onclick = clearError;
+
+/* ---------- Große Vorschau ---------- */
+
+const dlg = $('preview'), big = dlg.querySelector('img');
+let viewed = null;
+function orient() {
+  big.style.rotate = viewed.rot + 'deg';
+  big.classList.toggle('odd', viewed.rot % 180 !== 0);
+}
+function openPreview(p) {
+  if (!p.blob) return;
+  viewed = p;
+  big.src = URL.createObjectURL(p.blob);
+  orient();
+  dlg.showModal();
+}
+dlg.addEventListener('close', () => { URL.revokeObjectURL(big.src); big.removeAttribute('src'); viewed = null; });
+dlg.querySelector('.stage').onclick = () => dlg.close();
+$('pvClose').onclick = () => dlg.close();
+$('pvRotate').onclick = () => { rotatePage(viewed); orient(); };
+
+/* ---------- Bedienung ---------- */
+
+$('camBtn').onclick = () => $('cam').click();
+$('galBtn').onclick = () => $('gal').click();
+for (const input of [$('cam'), $('gal')]) input.onchange = () => {
+  const files = [...input.files];
+  input.value = '';                      // gleiches Foto erneut wählbar
+  addFiles(files);
+};
+
+$('main').onclick = () => exportPdf(isMobile);
+$('download').onclick = () => exportPdf(false);
+
+let sureTimer = 0;
+function unsure() {
+  clearTimeout(sureTimer);
+  $('reset').classList.remove('sure');
+  $('reset').textContent = 'Neu';
+}
+$('reset').onclick = () => {
+  if (!exported && !$('reset').classList.contains('sure')) {
+    $('reset').classList.add('sure');
+    $('reset').textContent = 'Alles verwerfen?';
+    sureTimer = setTimeout(unsure, 4000);
+    return;
+  }
+  unsure();
+  for (const p of [...pages]) { drop(p); release(p); }
+  touch();
+  clearError();
+  hideToast();
+  $('name').value = defaultName();
+  scrollTo(0, 0);
+};
+
+document.querySelectorAll('[name=q]').forEach(r => {
+  r.checked = r.value === quality;
+  r.onchange = () => { quality = r.value; save('quality', quality); touch(); process(); };
+});
+$('doc').checked = docMode;
+$('doc').onchange = () => { docMode = $('doc').checked; save('docMode', docMode ? '1' : '0'); touch(); process(); };
+$('name').value = defaultName();
+$('name').oninput = () => { touch(); render(); };
+$('name').onblur = () => { $('name').value = fileName(); };
+$('name').onkeydown = e => { if (e.key === 'Enter') e.target.blur(); };
+
+const hasFiles = e => !dragged && [...(e.dataTransfer?.types ?? [])].includes('Files');
+let dragDepth = 0;
+addEventListener('dragenter', e => { if (hasFiles(e)) { dragDepth++; $('drop').hidden = false; } });
+addEventListener('dragleave', e => { if (hasFiles(e) && --dragDepth <= 0) { dragDepth = 0; $('drop').hidden = true; } });
+addEventListener('dragover', e => { if (hasFiles(e)) e.preventDefault(); });
+addEventListener('drop', e => {
+  if (!hasFiles(e)) return;
+  e.preventDefault();
+  dragDepth = 0;
+  $('drop').hidden = true;
+  addFiles(e.dataTransfer.files);
+});
+addEventListener('paste', e => {
+  const files = [...(e.clipboardData?.files ?? [])].filter(f => f.type.startsWith('image/'));
+  if (files.length) { e.preventDefault(); addFiles(files); }
+});
+addEventListener('beforeunload', e => { if (pages.length && !exported) e.preventDefault(); });
+
+if (!isMobile) {
+  // Am PC gäbe es keine Kamera-App, beide Buttons würden denselben Dateidialog öffnen.
+  $('camBtn').hidden = true;
+  $('galBtn').textContent = '🖼️ Bilder auswählen';
+  $('download').hidden = true;
+  $('deskHint').hidden = false;
+}
+
+/* ---------- PWA (nur wenn über http(s) geladen) ---------- */
+
+async function takeShared() {
+  if (!('caches' in window)) return;
+  const cache = await caches.open('geteilt');
+  const files = [];
+  for (const req of await cache.keys()) {
+    const res = await cache.match(req);
+    const name = decodeURIComponent(res.headers.get('X-Name') || 'Bild');
+    files.push(new File([await res.blob()], name, { type: res.headers.get('Content-Type') || '' }));
+    await cache.delete(req);
+  }
+  addFiles(files);
+}
+
+render();
+if (location.protocol.startsWith('http')) {
+  const link = document.createElement('link');
+  link.rel = 'manifest';
+  link.href = 'manifest.json';
+  document.head.append(link);
+  navigator.serviceWorker?.register('sw.js').catch(e => console.warn('Offline-Modus nicht verfügbar:', e));
+  if (new URLSearchParams(location.search).has('geteilt')) {
+    history.replaceState(null, '', location.pathname);
+    takeShared().catch(e => { console.error(e); showError('Die geteilten Fotos konnten nicht übernommen werden.'); });
+  }
+}
+})();
+</script>
+</body>
+</html>
