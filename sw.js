@@ -1,11 +1,12 @@
 'use strict';
 // Offline-Betrieb: sofort aus dem Cache laden, im Hintergrund für den nächsten Start aktualisieren.
-const SHELL = 'app-v1';
+// Bei jeder Änderung an den Dateien hochzählen, damit Updates sicher ankommen.
+const SHELL = 'app-v2';
 const SHARED = 'geteilt';
 const FILES = ['./', 'index.html', 'manifest.json', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png'];
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(SHELL).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(SHELL).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', e => {

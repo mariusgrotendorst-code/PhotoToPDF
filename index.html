@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <!-- Gesundheitsdaten: Die Seite darf technisch keine Verbindung nach außen aufbauen. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' blob: data:; manifest-src 'self'; worker-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' blob: data:; manifest-src 'self'; worker-src 'self' blob:; connect-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#f4f6f8" media="(prefers-color-scheme: light)">
@@ -15,13 +15,13 @@
 :root {
   --bg: #f4f6f8; --card: #fff; --text: #17202a; --muted: #56626e; --line: #d3dae1;
   --accent: #0b63b0; --on-accent: #fff; --soft: #e3eefa; --danger: #b3261e; --danger-bg: #fdecea;
-  --ok: #17693a;
+  --ok: #17693a; --warn: #7a4b00; --warn-bg: #fff3d6;
 }
 @media (prefers-color-scheme: dark) {
   :root {
     --bg: #12171c; --card: #1d242b; --text: #e8edf2; --muted: #a3afba; --line: #36414b;
     --accent: #7cb8f5; --on-accent: #06233f; --soft: #22364a; --danger: #ffb4ab; --danger-bg: #43201d;
-    --ok: #86d9a5;
+    --ok: #86d9a5; --warn: #ffd58a; --warn-bg: #3d3013;
   }
 }
 * { box-sizing: border-box; }
@@ -68,6 +68,10 @@ main { flex: 1; width: 100%; max-width: 984px; margin: 0 auto; padding: 0 12px 2
 .num { position: absolute; top: 8px; left: 8px; min-width: 28px; padding: 2px 8px; text-align: center; font-weight: 700; border-radius: 14px; background: var(--accent); color: var(--on-accent); pointer-events: none; }
 .page .del { position: absolute; top: 0; right: 0; border: 0; background: none; padding: 6px; }
 .del span { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; background: var(--card); border: 1px solid var(--line); color: var(--danger); }
+.cut { position: absolute; right: 0; bottom: 49px; border: 0; background: none; padding: 6px; display: grid; justify-items: end; align-items: center; }
+.cut span { display: grid; place-items: center; min-width: 36px; height: 36px; border-radius: 18px; background: var(--card); border: 1px solid var(--line); }
+.cut.check { left: 0; justify-items: stretch; }
+.cut.check span { background: var(--warn-bg); color: var(--warn); border-color: currentColor; font-size: .85rem; font-weight: 600; white-space: nowrap; }
 .tools { display: flex; border-top: 1px solid var(--line); }
 .tools button { flex: 1; border: 0; border-radius: 0; background: none; font-size: 1.25rem; }
 .busy .thumb { opacity: .35; }
@@ -118,6 +122,19 @@ dialog[open] { display: flex; flex-direction: column; }
 .pv { display: flex; gap: 10px; padding: 10px 12px max(12px, env(safe-area-inset-bottom)); }
 .pv button { flex: 1; background: #262e36; border-color: #46525d; color: #fff; }
 
+#crop { user-select: none; -webkit-user-select: none; }
+#cropHint { margin: 0; padding: max(10px, env(safe-area-inset-top)) 12px 4px; text-align: center; font-size: .95rem; }
+#cropStage { touch-action: none; }
+#cropImg { max-width: none; object-fit: fill; pointer-events: none; }
+#cropStage svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+#cropShade { fill: #000a; fill-rule: evenodd; }
+#cropLine { fill: none; stroke: #4da3ff; stroke-width: 2.5; stroke-linejoin: round; }
+.corner { position: absolute; width: 56px; height: 56px; padding: 0; border: 0; border-radius: 50%; background: none; translate: -50% -50%; touch-action: none; cursor: grab; display: grid; place-items: center; }
+.corner::before { content: ""; width: 26px; height: 26px; border-radius: 50%; border: 3px solid #fff; background: #4da3ff80; box-shadow: 0 0 0 1px #0008; }
+#loupe { position: absolute; width: 128px; height: 128px; border-radius: 50%; outline: 3px solid #fff; box-shadow: 0 4px 16px 3px #000a; pointer-events: none; }
+.pv.tight { padding-bottom: 0; }
+.pv .go { background: #7cb8f5; border-color: transparent; color: #06233f; font-weight: 700; }
+
 #drop { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; font-size: 1.4rem; font-weight: 700; background: color-mix(in srgb, var(--soft) 92%, transparent); border: 4px dashed var(--accent); pointer-events: none; }
 </style>
 </head>
@@ -151,6 +168,10 @@ dialog[open] { display: flex; flex-direction: column; }
       </div>
     </fieldset>
     <label class="switch">
+      <div>Automatisch zuschneiden<small>Schneidet das Blatt aus und richtet es gerade</small></div>
+      <input id="auto" type="checkbox">
+    </label>
+    <label class="switch">
       <div>Dokumentmodus<small>Graustufen, hellerer Hintergrund, dunklerer Text</small></div>
       <input id="doc" type="checkbox">
     </label>
@@ -179,6 +200,28 @@ dialog[open] { display: flex; flex-direction: column; }
     <button id="pvClose" type="button">Schließen</button>
   </div>
 </dialog>
+
+<dialog id="crop" aria-label="Zuschnitt anpassen">
+  <p id="cropHint" role="status"></p>
+  <div id="cropStage" class="stage">
+    <img id="cropImg" alt="Originalfoto" draggable="false">
+    <svg aria-hidden="true"><path id="cropShade"/><path id="cropLine"/></svg>
+    <button type="button" class="corner" aria-label="Ecke oben links"></button>
+    <button type="button" class="corner" aria-label="Ecke oben rechts"></button>
+    <button type="button" class="corner" aria-label="Ecke unten rechts"></button>
+    <button type="button" class="corner" aria-label="Ecke unten links"></button>
+    <canvas id="loupe" hidden></canvas>
+  </div>
+  <div class="pv tight">
+    <button id="cropRotate" type="button">⟳ Drehen</button>
+    <button id="cropFull" type="button">Ganzes Bild</button>
+    <button id="cropAuto" type="button">Zurücksetzen (Auto)</button>
+  </div>
+  <div class="pv">
+    <button id="cropCancel" type="button">Abbrechen</button>
+    <button id="cropDone" type="button" class="go">Fertig</button>
+  </div>
+</dialog>
 <div id="drop" hidden>Bilder hier ablegen</div>
 
 <script>
@@ -194,15 +237,21 @@ const PRESETS = {
   hoch: { side: 2400, quality: 0.8, min: 0.8, max: Infinity },
 };
 const THUMB = 400;
+const WORK_SIDE = 3000;    // lange Seite der Arbeitskopie je Seite
+const DETECT_SIDE = 640;   // lange Seite für die Blatterkennung
 const $ = id => document.getElementById(id);
 const isMobile = navigator.userAgentData?.mobile || /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
 
-// Seite: { id, file, name, origSize, rot, key, blob, w, h, comps, thumbUrl, el }
-// file ist nur ein Verweis auf die Datei; dekodierte Originale werden sofort wieder freigegeben.
+// Seite: { id, file, name, origSize, rot, key, blob, w, h, comps, thumbUrl, el, work, workW, workH, auto, manual, gone }
+// file: Verweis auf die Datei, nur bis es die Arbeitskopie work (JPEG) gibt. Dekodierte Bilder werden sofort freigegeben.
+// auto: erkannte Ecken, null = nichts erkannt, undefined = noch nicht gesucht
+// manual: { quad } aus dem Editor (quad null = ganzes Bild), sonst null
+// Ecken sind Anteile (0–1) der Arbeitskopie: oben links, oben rechts, unten rechts, unten links.
 let pages = [];
 let nextId = 1;
 let quality = 'email';
 let docMode = false;
+let autoCrop = true;
 let running = null;      // Promise der laufenden Verarbeitung
 let exported = null;     // { size, how } nach erfolgreichem Export, null nach jeder Änderung
 let waitingExport = false;
@@ -212,6 +261,7 @@ try {
   const q = localStorage.getItem('quality');
   if (Object.hasOwn(PRESETS, q ?? '')) quality = q;
   docMode = localStorage.getItem('docMode') === '1';
+  autoCrop = localStorage.getItem('autoCrop') !== '0';
 } catch { /* localStorage kann gesperrt sein */ }
 const save = (k, v) => { try { localStorage.setItem(k, v); } catch { /* egal */ } };
 
@@ -239,10 +289,11 @@ function canvasOf(w, h) {
   c.width = w; c.height = h;
   return c;
 }
-const free = c => { c.width = c.height = 0; };
+const free = c => { if (c.close) c.close(); else if (c.getContext) c.width = c.height = 0; };
 
-// Verkleinert in Halbierungsschritten, damit feiner Text nicht ausfranst.
-function scaleTo(src, sw, sh, side) {
+// Verkleinert in Halbierungsschritten, damit feiner Text nicht ausfranst. x, y: Beginn des Ausschnitts sw × sh.
+// Gibt src so früh wie möglich frei, außer bei keep.
+function scaleTo(src, sw, sh, side, { x = 0, y = 0, keep = false } = {}) {
   const f = Math.min(1, side / Math.max(sw, sh));
   const w = Math.max(1, Math.round(sw * f)), h = Math.max(1, Math.round(sh * f));
   let cur = src, cw = sw, ch = sh;
@@ -255,8 +306,8 @@ function scaleTo(src, sw, sh, side) {
     ctx.fillStyle = '#fff';             // transparente PNGs auf Weiß
     ctx.fillRect(0, 0, nw, nh);
     ctx.imageSmoothingQuality = 'high';
-    ctx.drawImage(cur, 0, 0, cw, ch, 0, 0, nw, nh);
-    if (cur !== src) free(cur); else src.close?.();
+    ctx.drawImage(cur, cur === src ? x : 0, cur === src ? y : 0, cw, ch, 0, 0, nw, nh);
+    if (cur !== src || !keep) free(cur);
     cur = c; cw = nw; ch = nh;
     if (last) return c;
   }
@@ -337,11 +388,35 @@ async function jpegInfo(blob) {
   throw new Error('Ungültiges JPEG');
 }
 
-async function compress(source, preset, doc) {
-  const bmp = await decode(source);
+// Bild der Seite zum Weiterverarbeiten; beim ersten Mal entsteht dabei die Arbeitskopie.
+async function openSource(p) {
+  if (p.work) return decode(p.work);
+  const bmp = await decode(p.file);
   const w = bmp.naturalWidth || bmp.width, h = bmp.naturalHeight || bmp.height;
   if (!w || !h) throw new Error('Leeres Bild');
-  const canvas = scaleTo(bmp, w, h, preset.side);
+  const canvas = scaleTo(bmp, w, h, WORK_SIDE);
+  p.work = await toJpeg(canvas, 0.93);
+  p.workW = canvas.width; p.workH = canvas.height;
+  p.file = null;
+  return canvas;
+}
+
+// Geltender Zuschnitt (vier Ecken) oder null für das ganze Bild
+const cropOf = p => p.manual ? p.manual.quad : autoCrop && p.auto || null;
+const needsCheck = p => autoCrop && !p.manual && p.auto === null;
+
+async function compress(p, preset, doc) {
+  const src = await openSource(p), w = p.workW, h = p.workH;
+  if (autoCrop && !p.manual && p.auto === undefined) {
+    try {
+      p.auto = await findSheet(src, w, h);
+    } catch (e) {
+      console.warn('Erkennung fehlgeschlagen:', e);
+      p.auto = null;
+    }
+  }
+  const quad = cropOf(p);
+  const canvas = quad ? await flatten(src, w, h, quad, preset.side) : scaleTo(src, w, h, preset.side);
   try {
     if (doc) documentFilter(canvas);
     // Der höhere Kontrast kostet Bytes, verträgt dafür bei gleicher Lesbarkeit eine gröbere Stufe.
@@ -360,29 +435,348 @@ async function compress(source, preset, doc) {
   }
 }
 
+/* ---------- Blatterkennung und Entzerrung (läuft im Worker) ---------- */
+
+// Eigenständige Funktion: Ihr Quelltext wird unverändert in den Worker übernommen, daher keine Bezüge nach außen.
+function visionCore() {
+  const MIN_AREA = 0.2;      // Mindestanteil des Blatts an der Bildfläche
+  const EDGE = 2.2;          // Mindeststeigung einer Kante in Graustufen je Pixel
+
+  // Gauß-Weichzeichner (σ = 1,6), getrennt nach Zeilen und Spalten
+  function blur(src, W, H) {
+    const pass = (a, dx) => {
+      const out = new Float32Array(W * H), s = dx ? 1 : W, max = (dx ? W : H) - 1;
+      for (let y = 0, i = 0; y < H; y++) for (let x = 0; x < W; x++, i++) {
+        const c = dx ? x : y, lo = r => a[i - Math.min(r, c) * s], hi = r => a[i + Math.min(r, max - c) * s];
+        out[i] = a[i] * 0.256 + (lo(1) + hi(1)) * 0.2107 + (lo(2) + hi(2)) * 0.1172 + (lo(3) + hi(3)) * 0.0441;
+      }
+      return out;
+    };
+    return pass(pass(src, true), false);
+  }
+
+  // Sucht das Blatt. Liefert vier Ecken (oben links, dann im Uhrzeigersinn) in Anteilen von 0 bis 1 oder null.
+  // Jede Gerade trägt eine Normale, die zur hellen Seite zeigt; beim Blatt zeigen alle vier nach innen.
+  function detect({ data, W, H }) {
+    // Papier ist hell und farblos: Der schwächste Farbkanal trennt es zusätzlich von Holz und Haut.
+    const raw = new Float32Array(W * H);
+    for (let i = 0, j = 0; i < raw.length; i++, j += 4) {
+      const r = data[j], g = data[j + 1], b = data[j + 2];
+      raw[i] = (0.3 * r + 0.59 * g + 0.11 * b + Math.min(r, g, b)) / 2;
+    }
+    const v = blur(raw, W, H), cx = W / 2, cy = H / 2;
+
+    // Sobel, danach nur die Kämme der Steigung behalten (wie bei Canny)
+    const gx = new Float32Array(W * H), gy = new Float32Array(W * H), mag = new Float32Array(W * H);
+    for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) {
+      const i = y * W + x;
+      const a = v[i - W - 1], b = v[i - W], c = v[i - W + 1], d = v[i - 1], e = v[i + 1], f = v[i + W - 1], g = v[i + W], h = v[i + W + 1];
+      gx[i] = (c + 2 * e + h - a - 2 * d - f) / 8;
+      gy[i] = (f + 2 * g + h - a - 2 * b - c) / 8;
+      mag[i] = Math.sqrt(gx[i] * gx[i] + gy[i] * gy[i]);
+    }
+    const edges = [];
+    for (let y = 2; y < H - 2; y++) for (let x = 2; x < W - 2; x++) {
+      const i = y * W + x, m = mag[i];
+      if (m < EDGE) continue;
+      const ax = Math.abs(gx[i]), ay = Math.abs(gy[i]);
+      const step = ax > 2.4 * ay ? 1 : ay > 2.4 * ax ? W : gx[i] * gy[i] > 0 ? W + 1 : W - 1;
+      if (m >= mag[i - step] && m > mag[i + step]) edges.push(i);
+    }
+
+    // Hough-Transformation; jeder Punkt stimmt nur für Richtungen nahe seiner Steigung
+    const D = Math.ceil(Math.hypot(W, H) / 2), rows = D + 2;      // Abstand in Schritten von 2 px
+    const cos = [], sin = [];
+    for (let t = 0; t < 360; t++) { cos.push(Math.cos(t * Math.PI / 180)); sin.push(Math.sin(t * Math.PI / 180)); }
+    const votes = new Float32Array(360 * rows);
+    for (const i of edges) {
+      const x = i % W - cx, y = Math.floor(i / W) - cy, w = Math.min(mag[i], 10);
+      const t0 = Math.round(Math.atan2(gy[i], gx[i]) * 180 / Math.PI);
+      for (let k = -4; k <= 4; k++) {
+        const t = (t0 + k + 360) % 360, r = (x * cos[t] + y * sin[t] + D) / 2, r0 = Math.floor(r);
+        votes[t * rows + r0] += w * (1 - r + r0);
+        votes[t * rows + r0 + 1] += w * (r - r0);
+      }
+    }
+    const peaks = [], floor = Math.min(W, H) * 0.2 * EDGE;
+    for (let t = 0; t < 360; t++) for (let r = 1; r < rows - 1; r++) {
+      const n = votes[t * rows + r];
+      if (n > floor && n >= votes[t * rows + r - 1] && n > votes[t * rows + r + 1]) peaks.push({ t, rho: r * 2 - D, n });
+    }
+    peaks.sort((a, b) => b.n - a.n);
+
+    // Gerade an die Kantenpunkte in ihrer Nähe anpassen (gewichtete Hauptachse)
+    function fit(line, width, from = -Infinity, to = Infinity) {
+      const { nx, ny, rho } = line;
+      let s = 0, sx = 0, sy = 0, sxx = 0, sxy = 0, syy = 0;
+      for (const i of edges) {
+        const x = i % W - cx, y = Math.floor(i / W) - cy;
+        if (Math.abs(x * nx + y * ny - rho) > width) continue;
+        const t = y * nx - x * ny;
+        if (t < from || t > to || gx[i] * nx + gy[i] * ny < 0.9 * mag[i]) continue;
+        const w = Math.min(mag[i], 10);
+        s += w; sx += w * x; sy += w * y; sxx += w * x * x; sxy += w * x * y; syy += w * y * y;
+      }
+      if (s < 20 * EDGE) return line;
+      const mx = sx / s, my = sy / s;
+      const a = Math.atan2(2 * (sxy / s - mx * my), sxx / s - mx * mx - syy / s + my * my) / 2;
+      let x = -Math.sin(a), y = Math.cos(a);
+      if (x * nx + y * ny < 0) { x = -x; y = -y; }
+      return x * nx + y * ny < 0.99 ? line : { nx: x, ny: y, rho: mx * x + my * y };
+    }
+
+    // Laufende Summen entlang der Geraden: Kantentreffer und Helligkeitsunterschied innen/außen. Verglichen wird
+    // jeweils der hellste Punkt, denn neben Text und Tabellenlinien liegt auf beiden Seiten wieder Papier.
+    function measure(line) {
+      const { nx, ny, rho } = line, hit = new Float32Array(2 * D + 2), diff = new Float32Array(2 * D + 2);
+      const at = (x, y) => v[Math.min(H - 1, Math.max(0, Math.round(y))) * W + Math.min(W - 1, Math.max(0, Math.round(x)))];
+      for (let k = 0; k <= 2 * D; k++) {
+        const t = k - D, x = nx * rho - ny * t + cx, y = ny * rho + nx * t + cy;
+        let h = 0, c = 0;
+        if (x >= 0 && y >= 0 && x < W && y < H) {
+          for (let o = -3; o <= 3 && !h; o++) {
+            const px = Math.round(x + o * nx), py = Math.round(y + o * ny);
+            if (px < 0 || py < 0 || px >= W || py >= H) continue;
+            const i = py * W + px, g = gx[i] * nx + gy[i] * ny;
+            if (g > EDGE && g > 0.85 * mag[i]) h = 1;
+          }
+          let inner = 0, outer = 0;
+          for (const o of [4, 8, 13, 18]) {
+            inner = Math.max(inner, at(x + o * nx, y + o * ny));
+            outer = Math.max(outer, at(x - o * nx, y - o * ny));
+          }
+          c = inner - outer;
+          if (c < 5) h = 0;
+        }
+        hit[k + 1] = hit[k] + h;
+        diff[k + 1] = diff[k] + c;
+      }
+      return { ...line, hit, diff };
+    }
+
+    // Die besten Geraden, deren Normale höchstens 45° von center abweicht
+    const turn = (a, b) => { const d = Math.abs(a - b) % 360; return Math.min(d, 360 - d); };
+    const known = new Map();
+    function side(center) {
+      const list = [];
+      for (const p of peaks) {
+        if (turn(p.t, center) > 45 || list.some(q => turn(q.t, p.t) <= 5 && Math.abs(q.r0 - p.rho) <= 7)) continue;
+        let line = known.get(p);
+        if (!line) {
+          line = { ...measure(fit(fit({ nx: cos[p.t], ny: sin[p.t], rho: p.rho }, 4), 2.5)), t: p.t, r0: p.rho };
+          known.set(p, line);
+        }
+        if (list.push(line) === 14) break;
+      }
+      return list;
+    }
+
+    const meet = (a, b) => {
+      const d = a.nx * b.ny - a.ny * b.nx;
+      return Math.abs(d) < 0.5 ? null : [(a.rho * b.ny - b.rho * a.ny) / d, (a.nx * b.rho - b.nx * a.rho) / d];
+    };
+    const inFrame = p => p && Math.abs(p[0]) <= W * 0.515 && Math.abs(p[1]) <= H * 0.515;
+    const along = (line, p) => p[1] * line.nx - p[0] * line.ny;
+
+    // Seite zwischen zwei Ecken: Anteil mit passender Kante und mittlerer Helligkeitsunterschied
+    function rate(line, p, q) {
+      const ts = [along(line, p), along(line, q)];
+      const a = Math.max(0, Math.round(Math.min(...ts)) + D + 3);       // Ecken sind oft rund oder verdeckt
+      const b = Math.min(2 * D, Math.round(Math.max(...ts)) + D - 3);
+      return b - a < 20 ? null : { hit: (line.hit[b] - line.hit[a]) / (b - a), diff: (line.diff[b] - line.diff[a]) / (b - a) };
+    }
+
+    // Läuft die Blattkante über die Ecke p hinaus weiter (von q aus gesehen)?
+    function goesOn(line, q, p) {
+      const a = along(line, p), dir = Math.sign(a - along(line, q)), k = [a + dir * 5, a + dir * 20].map(t => Math.round(t) + D);
+      const from = Math.max(0, Math.min(...k)), to = Math.min(2 * D, Math.max(...k));
+      return (line.hit[to] - line.hit[from]) / 15 > 0.8;
+    }
+
+    // Plausibles Viereck? Liefert den Flächenanteil oder 0.
+    function shape(q) {
+      const len = q.map((p, i) => Math.hypot(q[(i + 1) % 4][0] - p[0], q[(i + 1) % 4][1] - p[1]));
+      let area = 0;
+      for (let i = 0; i < 4; i++) {
+        const p = q[i], n = q[(i + 1) % 4], o = q[(i + 3) % 4];
+        area += (p[0] * n[1] - p[1] * n[0]) / 2;
+        const s = ((n[0] - p[0]) * (o[1] - p[1]) - (n[1] - p[1]) * (o[0] - p[0])) / (len[i] * len[(i + 3) % 4]);
+        if (!(s > 0.8)) return 0;                                       // konvex, Winkel etwa 53° bis 127°
+      }
+      const uneven = (a, b) => Math.min(a, b) < 0.5 * Math.max(a, b);
+      area /= W * H;
+      return area < MIN_AREA || uneven(len[0], len[2]) || uneven(len[1], len[3]) ? 0 : area;
+    }
+
+    let best = null;
+    for (const base of [0, 45]) {                // zweite Aufteilung für stark gedrehte Blätter
+      const [L, T, R, B] = [0, 90, 180, 270].map(c => side(c + base));
+      for (const l of L) for (const t of T) {
+        const tl = meet(l, t);
+        if (!inFrame(tl)) continue;
+        for (const r of R) {
+          const tr = meet(t, r);
+          if (!inFrame(tr)) continue;
+          for (const b of B) {
+            const br = meet(r, b), bl = meet(b, l);
+            if (!inFrame(br) || !inFrame(bl)) continue;
+            const q = [tl, tr, br, bl], area = shape(q);
+            if (!area || [t, r, b, l].some((s, i) => q[(i + 2) % 4][0] * s.nx + q[(i + 2) % 4][1] * s.ny < s.rho)) continue;
+            const rated = [rate(t, tl, tr), rate(r, tr, br), rate(b, br, bl), rate(l, bl, tl)];
+            if (rated.some(s => !s || s.hit < 0.55 || s.diff < 8)) continue;
+            const mean = rated.reduce((s, x) => s + x.hit, 0) / 4, low = Math.min(...rated.map(x => x.hit));
+            if (mean < 0.7) continue;
+            // Laufen beide Nachbarkanten weiter, ist diese Seite nur eine Linie oder ein Balken auf dem Blatt.
+            const sides = [t, r, b, l];
+            if (sides.some((_, i) => goesOn(sides[(i + 3) % 4], q[(i + 3) % 4], q[i]) && goesOn(sides[(i + 1) % 4], q[(i + 2) % 4], q[(i + 1) % 4]))) continue;
+            const contrast = Math.min(1, Math.min(...rated.map(x => x.diff)) / 25);
+            const score = mean * mean * low * (0.7 + 0.3 * contrast) * Math.sqrt(area);
+            if (!best || score > best.score) best = { score, q, lines: sides };
+          }
+        }
+      }
+    }
+    if (!best) return null;
+
+    // Feinschliff nur mit den Punkten der jeweiligen Seite, dann 1 px nach innen, damit kein Tischrand bleibt
+    const lines = best.lines.map((line, i) => {
+      const [from, to] = [best.q[i], best.q[(i + 1) % 4]].map(p => along(line, p)).sort((a, b) => a - b);
+      const f = fit(fit(line, 4, from + 4, to - 4), 2, from + 4, to - 4);
+      return { ...f, rho: f.rho + 1 };
+    });
+    const corners = lines.map((line, i) => meet(lines[(i + 3) % 4], line));
+    if (corners.some(p => !p)) return null;
+    // Oben links ist die Ecke, die dem Bildursprung am nächsten liegt
+    const sums = corners.map(p => p[0] + p[1]), first = sums.indexOf(Math.min(...sums));
+    const unit = x => Math.min(1, Math.max(0, x));
+    return corners.map((_, i) => corners[(i + first) % 4]).map(([x, y]) => [unit((x + cx + 0.5) / W), unit((y + cy + 0.5) / H)]);
+  }
+
+  // Homographie Rechteck → Viereck (quad in Pixeln), inverse Abbildung mit bilinearer Interpolation
+  function warp({ data, W, H, quad, outW, outH }) {
+    const [[x0, y0], [x1, y1], [x2, y2], [x3, y3]] = quad;
+    const dx1 = x1 - x2, dx2 = x3 - x2, sx = x0 - x1 + x2 - x3, dy1 = y1 - y2, dy2 = y3 - y2, sy = y0 - y1 + y2 - y3;
+    const det = dx1 * dy2 - dx2 * dy1;
+    const g = (sx * dy2 - dx2 * sy) / det, h = (dx1 * sy - sx * dy1) / det;
+    const a = x1 - x0 + g * x1, b = x3 - x0 + h * x3, d = y1 - y0 + g * y1, e = y3 - y0 + h * y3;
+    const out = new Uint8ClampedArray(outW * outH * 4);
+    for (let y = 0, o = 0; y < outH; y++) {
+      const t = (y + 0.5) / outH;
+      for (let x = 0; x < outW; x++, o += 4) {
+        const s = (x + 0.5) / outW, z = g * s + h * t + 1;
+        const px = Math.min(W - 1, Math.max(0, (a * s + b * t + x0) / z - 0.5));
+        const py = Math.min(H - 1, Math.max(0, (d * s + e * t + y0) / z - 0.5));
+        const ix = px | 0, iy = py | 0, fx = px - ix, fy = py - iy;
+        const i = (iy * W + ix) * 4, r = i + (ix < W - 1 ? 4 : 0), u = iy < H - 1 ? W * 4 : 0;
+        const w00 = (1 - fx) * (1 - fy), w10 = fx * (1 - fy), w01 = (1 - fx) * fy, w11 = fx * fy;
+        out[o] = data[i] * w00 + data[r] * w10 + data[i + u] * w01 + data[r + u] * w11;
+        out[o + 1] = data[i + 1] * w00 + data[r + 1] * w10 + data[i + u + 1] * w01 + data[r + u + 1] * w11;
+        out[o + 2] = data[i + 2] * w00 + data[r + 2] * w10 + data[i + u + 2] * w01 + data[r + u + 2] * w11;
+        out[o + 3] = 255;
+      }
+    }
+    return out;
+  }
+  return { detect, warp };
+}
+
+let worker = null, workerBroken = false, visionQueue = Promise.resolve();
+function inWorker(op, args) {
+  if (!worker) {
+    const code = `const core = (${visionCore})();
+      onmessage = e => { const r = core[e.data.op](e.data.args); postMessage(r, r?.buffer ? [r.buffer] : []); };`;
+    worker = new Worker(URL.createObjectURL(new Blob([code], { type: 'text/javascript' })));
+  }
+  return new Promise((ok, fail) => {
+    worker.onmessage = e => ok(e.data);
+    worker.onerror = e => { e.preventDefault(); fail(new Error(e.message || 'Worker nicht verfügbar')); };
+    worker.postMessage({ op, args }, [args.data.buffer]);
+  });
+}
+// Ein Auftrag nach dem anderen. Fällt der Worker aus, rechnet dieselbe Funktion im Hauptthread weiter.
+function vision(op, makeArgs) {
+  const job = visionQueue.then(async () => {
+    if (!workerBroken) {
+      try {
+        return await inWorker(op, makeArgs());
+      } catch (e) {
+        console.warn('Worker ausgefallen, rechne ohne ihn weiter:', e);
+        workerBroken = true;
+        worker?.terminate();
+      }
+    }
+    return visionCore()[op](makeArgs());
+  });
+  visionQueue = job.catch(() => {});
+  return job;
+}
+const pixels = c => c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+
+async function findSheet(src, w, h) {
+  const c = scaleTo(src, w, h, DETECT_SIDE, { keep: true });
+  try {
+    return await vision('detect', () => ({ data: pixels(c), W: c.width, H: c.height }));
+  } finally {
+    free(c);
+  }
+}
+
+// Entzerrt das Viereck direkt in die Größe der Qualitätsstufe. Gibt src frei.
+async function flatten(src, w, h, quad, side) {
+  const q = quad.map(([x, y]) => [x * w, y * h]);
+  const len = i => Math.hypot(q[(i + 1) % 4][0] - q[i][0], q[(i + 1) % 4][1] - q[i][1]);
+  let ow = (len(0) + len(2)) / 2, oh = (len(1) + len(3)) / 2;
+  // Schräge Aufnahmen verkürzen eine Seite; was ungefähr A4 ist, wird genau A4.
+  const ratio = Math.max(ow, oh) / Math.min(ow, oh);
+  if (Math.abs(ratio / Math.SQRT2 - 1) < 0.12) {
+    if (oh >= ow) ow = oh / Math.SQRT2; else oh = ow / Math.SQRT2;
+  }
+  const f = Math.min(1, side / Math.max(ow, oh));
+  const outW = Math.max(1, Math.round(ow * f)), outH = Math.max(1, Math.round(oh * f));
+
+  // Nur den nötigen Ausschnitt einlesen, und nur wenig größer als das Ziel
+  const span = (k, max) => {
+    const v = q.map(p => p[k]), from = Math.max(0, Math.floor(Math.min(...v)) - 2);
+    return [from, Math.min(max, Math.ceil(Math.max(...v)) + 2) - from];
+  };
+  const [x, bw] = span(0, w), [y, bh] = span(1, h);
+  const part = scaleTo(src, bw, bh, Math.max(bw, bh) * Math.min(1, f * 1.25), { x, y });
+  try {
+    const kx = part.width / bw, ky = part.height / bh;
+    const out = await vision('warp', () => ({
+      data: pixels(part), W: part.width, H: part.height, quad: q.map(p => [(p[0] - x) * kx, (p[1] - y) * ky]), outW, outH,
+    }));
+    const c = canvasOf(outW, outH);
+    c.getContext('2d').putImageData(new ImageData(out, outW, outH), 0, 0);
+    return c;
+  } finally {
+    free(part);
+  }
+}
+
 /* ---------- Warteschlange: immer nur ein Bild gleichzeitig ---------- */
 
-const settingsKey = () => quality + (docMode ? '+doc' : '');
-const pending = () => pages.filter(p => p.key !== settingsKey());
+const settingsKey = p => quality + (docMode ? '+doc' : '') +
+  (p.manual ? '+' + JSON.stringify(p.manual.quad) : autoCrop ? '+auto' : '');
+const pending = () => pages.filter(p => p.key !== settingsKey(p));
 
 async function work() {
   for (let p; (p = pending()[0]);) {
-    const key = settingsKey(), preset = PRESETS[quality], doc = docMode;
+    const key = settingsKey(p), preset = PRESETS[quality], doc = docMode;
     let result = null;
     try {
-      result = await compress(p.file, preset, doc);
+      result = await compress(p, preset, doc);
     } catch (e) {
       console.warn('Bild nicht verarbeitet:', e);
-      // Datei inzwischen nicht mehr lesbar? Dann mit der schon komprimierten Fassung weiterarbeiten.
       if (p.blob) {
-        p.file = p.blob;
-        try { result = await compress(p.file, preset, doc); } catch { /* alte Fassung behalten */ }
-        p.key = key;
-      } else {
+        p.key = key;                       // schon komprimierte Fassung behalten
+      } else if (!p.gone) {
         drop(p);
         showError(readError(p));
+        release(p);
       }
     }
+    if (p.gone) continue;                  // inzwischen endgültig gelöscht
     if (result) {
       if (p.thumbUrl) URL.revokeObjectURL(p.thumbUrl);
       p.blob = result.blob; p.w = result.w; p.h = result.h; p.comps = result.comps;
@@ -401,7 +795,7 @@ function process() {
 }
 
 function readError(p) {
-  const heic = /\.hei[cf]$/i.test(p.name) || /hei[cf]/i.test(p.file.type);
+  const heic = /\.hei[cf]$/i.test(p.name) || /hei[cf]/i.test(p.file?.type ?? '');
   return heic
     ? `„${p.name}“ ist ein HEIC-Foto, das dieser Browser nicht lesen kann. Bitte als JPEG speichern (Samsung-Kamera: Einstellungen → Erweiterte Bildoptionen → „Bilder mit hoher Effizienz“ aus).`
     : `„${p.name}“ konnte nicht gelesen werden und wurde übersprungen.`;
@@ -533,7 +927,7 @@ function addFiles(files) {
   const list = [...files];
   if (!list.length) return;
   for (const file of list) {
-    const p = { id: nextId++, file, name: file.name || 'Bild', origSize: file.size, rot: 0, key: null, blob: null, thumbUrl: null };
+    const p = { id: nextId++, file, name: file.name || 'Bild', origSize: file.size, rot: 0, key: null, blob: null, thumbUrl: null, work: null, manual: null };
     p.el = makeCard(p);
     pages.push(p);
   }
@@ -548,7 +942,11 @@ function drop(p) {
   p.el.remove();
   return i;
 }
-const release = p => { if (p.thumbUrl) URL.revokeObjectURL(p.thumbUrl); p.thumbUrl = null; };
+function release(p) {
+  if (p.thumbUrl) URL.revokeObjectURL(p.thumbUrl);
+  p.gone = true;
+  p.thumbUrl = p.blob = p.work = p.file = null;
+}
 
 function removePage(p) {
   const i = drop(p);
@@ -583,6 +981,7 @@ function makeCard(p) {
   li.innerHTML = `<button type="button" class="thumb" data-a="view"><img alt="" draggable="false"></button>
     <span class="num"></span>
     <button type="button" class="del" data-a="del"><span aria-hidden="true">✕</span></button>
+    <button type="button" class="cut" data-a="cut"><span></span></button>
     <div class="tools"><button type="button" data-a="left">←</button><button type="button" data-a="rot">⟳</button><button type="button" data-a="right">→</button></div>`;
   li.addEventListener('click', e => {
     const btn = e.target.closest('button');
@@ -590,6 +989,7 @@ function makeCard(p) {
     const i = pages.indexOf(p);
     switch (btn.dataset.a) {
       case 'view': openPreview(p); break;
+      case 'cut': openCrop(p); break;
       case 'del': removePage(p); break;
       case 'rot': rotatePage(p); break;
       case 'left': movePage(p, i - 1); btn.focus({ preventScroll: true }); break;
@@ -642,11 +1042,17 @@ function render() {
   pages.forEach((p, i) => {
     const el = p.el, grid = $('grid'), q = a => el.querySelector(`[data-a=${a}]`);
     if (grid.children[i] !== el) grid.insertBefore(el, grid.children[i] ?? null);
-    el.classList.toggle('busy', p.key !== settingsKey());
+    el.classList.toggle('busy', p.key !== settingsKey(p));
     el.querySelector('.num').textContent = i + 1;
     const img = el.querySelector('img');
     img.style.rotate = p.rot + 'deg';
     img.style.visibility = p.thumbUrl ? '' : 'hidden';
+    const check = needsCheck(p) && !!p.blob, cut = q('cut');
+    cut.disabled = !p.blob;
+    cut.classList.toggle('check', check);
+    cut.firstElementChild.textContent = check ? '✂️ Zuschnitt prüfen' : '✂️';
+    cut.title = check ? 'Keine Blattkanten erkannt' : 'Zuschnitt anpassen';
+    cut.setAttribute('aria-label', `Seite ${i + 1}: Zuschnitt ${check ? 'prüfen' : 'anpassen'}`);
     q('view').disabled = !p.blob;
     q('left').disabled = i === 0;
     q('right').disabled = i === total - 1;
@@ -658,7 +1064,7 @@ function render() {
   });
 
   const label = total === 1 ? '1 Seite' : `${total} Seiten`;
-  const done = pages.filter(p => p.key === settingsKey());
+  const done = pages.filter(p => p.key === settingsKey(p));
   let size;
   if (exported) {
     size = `✓ ${exported.how} · ${label} · ${bytes(exported.size)}`;
@@ -733,6 +1139,173 @@ dlg.querySelector('.stage').onclick = () => dlg.close();
 $('pvClose').onclick = () => dlg.close();
 $('pvRotate').onclick = () => { rotatePage(viewed); orient(); };
 
+/* ---------- Zuschnitt-Editor ---------- */
+
+const FULL = [[0, 0], [1, 0], [1, 1], [0, 1]];
+const cropDlg = $('crop'), cropStage = $('cropStage'), cropImg = $('cropImg'), loupe = $('loupe');
+const corners = [...cropStage.querySelectorAll('.corner')];
+let edit = null;         // { p, quad, start, rot, w, h, url, box }, solange der Editor offen ist
+
+const cropHint = text => { $('cropHint').textContent = text; };
+const sameQuad = (a, b) => a.every((c, i) => c.every((v, k) => Math.abs(v - b[i][k]) < 1e-6));
+
+function openCrop(p) {
+  if (!p.work) return;
+  const quad = cropOf(p) ?? FULL;
+  edit = { p, quad, start: quad, rot: p.rot, w: p.workW, h: p.workH, url: URL.createObjectURL(p.work) };
+  cropHint('Ecken auf die Blattkanten ziehen');
+  cropImg.src = edit.url;
+  cropDlg.showModal();
+  layoutCrop();
+}
+
+// Anteile des Originals (0–1) ↔ Punkte auf der Bühne, einschließlich Drehung
+function toStage([u, v]) {
+  const { box, rot } = edit, x = (u - 0.5) * box.w, y = (v - 0.5) * box.h;
+  const [a, b] = { 0: [x, y], 90: [-y, x], 180: [-x, -y], 270: [y, -x] }[rot];
+  return [box.cx + a, box.cy + b];
+}
+function toPhoto(sx, sy) {
+  const { box, rot } = edit, a = sx - box.cx, b = sy - box.cy;
+  const [x, y] = { 0: [a, b], 90: [b, -a], 180: [-a, -b], 270: [-b, a] }[rot];
+  return [x / box.w + 0.5, y / box.h + 0.5].map(v => Math.min(1, Math.max(0, v)));
+}
+
+function layoutCrop() {
+  if (!edit) return;
+  const W = cropStage.clientWidth, H = cropStage.clientHeight, pad = 28, odd = edit.rot % 180 !== 0;
+  const scale = Math.max(0.01, Math.min((W - 2 * pad) / (odd ? edit.h : edit.w), (H - 2 * pad) / (odd ? edit.w : edit.h)));
+  edit.box = { w: edit.w * scale, h: edit.h * scale, cx: W / 2, cy: H / 2, scale };
+  Object.assign(cropImg.style, { width: edit.box.w + 'px', height: edit.box.h + 'px', rotate: edit.rot + 'deg' });
+  drawCrop();
+}
+
+function drawCrop() {
+  const pts = edit.quad.map(toStage), path = 'M' + pts.map(p => p.join(' ')).join('L') + 'Z';
+  $('cropLine').setAttribute('d', path);
+  $('cropShade').setAttribute('d', `M0 0H${cropStage.clientWidth}V${cropStage.clientHeight}H0Z` + path);
+  corners.forEach((el, i) => { el.style.left = pts[i][0] + 'px'; el.style.top = pts[i][1] + 'px'; });
+}
+
+// Gültig: konvex, keine überkreuzten oder fast aufeinanderliegenden Ecken
+function validQuad(quad) {
+  const q = quad.map(([x, y]) => [x * edit.w, y * edit.h]), min = Math.max(edit.w, edit.h) * 0.04;
+  return q.every((p, i) => {
+    const n = q[(i + 1) % 4], o = q[(i + 3) % 4];
+    const ax = n[0] - p[0], ay = n[1] - p[1], bx = o[0] - p[0], by = o[1] - p[1];
+    const la = Math.hypot(ax, ay), lb = Math.hypot(bx, by);
+    return la >= min && lb >= min && (ax * by - ay * bx) / (la * lb) > 0.15;
+  });
+}
+
+// Verschiebt eine Ecke so weit Richtung Ziel, wie das Viereck gültig bleibt.
+function moveCorner(i, target) {
+  const from = edit.quad[i];
+  const at = f => edit.quad.map((c, k) => k === i ? from.map((v, d) => v + (target[d] - v) * f) : c);
+  let lo = 0;
+  if (validQuad(at(1))) lo = 1;
+  else for (let step = 0.5; step > 0.001; step /= 2) if (validQuad(at(lo + step))) lo += step;
+  if (!lo) return;
+  edit.quad = at(lo);
+  drawCrop();
+}
+
+function drawLoupe(i) {
+  const size = 128, zoom = 3, dpr = devicePixelRatio || 1, { w, h, box, rot, quad } = edit;
+  const [sx, sy] = toStage(quad[i]), W = cropStage.clientWidth;
+  loupe.width = loupe.height = Math.round(size * dpr);
+  // Über dem Finger; am oberen Rand daneben, damit die Hand sie nicht verdeckt
+  const above = sy - size - 44 >= 4;
+  const left = above ? sx - size / 2 : sx < W / 2 ? sx + 52 : sx - 52 - size;
+  loupe.style.left = Math.min(W - size - 4, Math.max(4, left)) + 'px';
+  loupe.style.top = (above ? sy - size - 44 : Math.max(4, sy - size / 2)) + 'px';
+  const ctx = loupe.getContext('2d');
+  ctx.fillStyle = '#101418';
+  ctx.fillRect(0, 0, loupe.width, loupe.height);
+  ctx.scale(dpr, dpr);
+  ctx.translate(size / 2, size / 2);
+  if (cropImg.complete && cropImg.naturalWidth) {
+    // Nur den sichtbaren Ausschnitt zeichnen
+    const s = box.scale * zoom, r = size / s, x = quad[i][0] * w, y = quad[i][1] * h;
+    const x0 = Math.max(0, x - r), y0 = Math.max(0, y - r), bw = Math.min(w, x + r) - x0, bh = Math.min(h, y + r) - y0;
+    ctx.save();
+    ctx.rotate(rot * Math.PI / 180);
+    ctx.scale(s, s);
+    ctx.drawImage(cropImg, x0, y0, bw, bh, x0 - x, y0 - y, bw, bh);
+    ctx.restore();
+  }
+  ctx.strokeStyle = '#4da3ff';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  for (const k of [(i + 1) % 4, (i + 3) % 4]) {
+    const [nx, ny] = toStage(quad[k]);
+    ctx.moveTo(0, 0);
+    ctx.lineTo((nx - sx) * zoom, (ny - sy) * zoom);
+  }
+  ctx.stroke();
+}
+
+corners.forEach((el, i) => {
+  let grab = null;       // Abstand zwischen Finger und Ecke, damit sie beim Antippen nicht springt
+  el.addEventListener('pointerdown', e => {
+    if (!edit || grab || e.button) return;
+    const [x, y] = toStage(edit.quad[i]);
+    grab = { id: e.pointerId, dx: e.clientX - x, dy: e.clientY - y };
+    el.setPointerCapture(e.pointerId);
+    loupe.hidden = false;
+    drawLoupe(i);
+  });
+  el.addEventListener('pointermove', e => {
+    if (!edit || grab?.id !== e.pointerId) return;
+    moveCorner(i, toPhoto(e.clientX - grab.dx, e.clientY - grab.dy));
+    drawLoupe(i);
+  });
+  el.addEventListener('lostpointercapture', () => { grab = null; loupe.hidden = true; });
+  el.addEventListener('keydown', e => {
+    const d = { ArrowLeft: [-2, 0], ArrowRight: [2, 0], ArrowUp: [0, -2], ArrowDown: [0, 2] }[e.key];
+    if (!d) return;
+    e.preventDefault();
+    const [x, y] = toStage(edit.quad[i]);
+    moveCorner(i, toPhoto(x + d[0], y + d[1]));
+  });
+});
+
+$('cropRotate').onclick = () => { edit.rot = (edit.rot + 90) % 360; layoutCrop(); };
+$('cropFull').onclick = () => { edit.quad = FULL; cropHint('Ganzes Bild, kein Zuschnitt'); drawCrop(); };
+$('cropAuto').onclick = async () => {
+  const e = edit, p = e.p;
+  if (p.auto === undefined) {            // „Automatisch zuschneiden“ war bisher aus
+    cropHint('Blatt wird gesucht …');
+    try {
+      const src = await decode(p.work);
+      p.auto = await findSheet(src, p.workW, p.workH);
+      free(src);
+    } catch (err) { console.warn('Erkennung fehlgeschlagen:', err); }
+    if (edit !== e) return;
+  }
+  e.quad = p.auto ?? FULL;
+  cropHint(p.auto ? 'Automatisch erkannt' : 'Keine Blattkanten erkannt. Bitte die Ecken selbst ziehen.');
+  drawCrop();
+};
+$('cropCancel').onclick = () => cropDlg.close();
+$('cropDone').onclick = () => {
+  const { p, quad, start, rot } = edit;
+  // Die unveränderte Erkennung bleibt automatisch; alles andere gilt als von Hand festgelegt.
+  if (autoCrop && p.auto && sameQuad(quad, p.auto)) p.manual = null;
+  else if (quad !== start || needsCheck(p)) p.manual = { quad: sameQuad(quad, FULL) ? null : quad };
+  p.rot = rot;
+  touch();
+  cropDlg.close();
+  process();
+};
+cropDlg.addEventListener('close', () => {
+  URL.revokeObjectURL(edit.url);
+  cropImg.removeAttribute('src');
+  loupe.hidden = true;
+  edit = null;
+});
+new ResizeObserver(layoutCrop).observe(cropStage);
+
 /* ---------- Bedienung ---------- */
 
 $('camBtn').onclick = () => $('cam').click();
@@ -774,6 +1347,8 @@ document.querySelectorAll('[name=q]').forEach(r => {
 });
 $('doc').checked = docMode;
 $('doc').onchange = () => { docMode = $('doc').checked; save('docMode', docMode ? '1' : '0'); touch(); process(); };
+$('auto').checked = autoCrop;
+$('auto').onchange = () => { autoCrop = $('auto').checked; save('autoCrop', autoCrop ? '1' : '0'); touch(); process(); };
 $('name').value = defaultName();
 $('name').oninput = () => { touch(); render(); };
 $('name').onblur = () => { $('name').value = fileName(); };

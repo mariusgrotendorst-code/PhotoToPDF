@@ -1,6 +1,6 @@
 # Rechnung → PDF
 
-Macht aus einem oder mehreren Fotos ein kleines PDF zum Verschicken per E-Mail. Alles läuft im Browser, es wird nichts hochgeladen.
+Macht aus einem oder mehreren Fotos ein kleines PDF zum Verschicken per E-Mail. Das Blatt wird automatisch erkannt, zugeschnitten und gerade gerichtet. Alles läuft im Browser, es wird nichts hochgeladen.
 
 ## Lokal öffnen
 
@@ -22,6 +22,12 @@ Nach einer Änderung zeigt die installierte App beim ersten Start noch die alte 
 1. Die Adresse in **Chrome** öffnen.
 2. Menü **⋮ → Zum Startbildschirm hinzufügen → Installieren**. In Samsung Internet: **☰ → Seite hinzufügen zu → Startbildschirm**.
 3. Danach in der Galerie Fotos markieren → **Teilen** → **Rechnung PDF**. Der Eintrag kann nach der Installation ein paar Minuten auf sich warten lassen.
+
+## Zuschnitt
+
+- **✂️** auf dem Vorschaubild öffnet den Editor: Ecken ziehen, drehen, ganzes Bild oder zurück zur Automatik.
+- **Zuschnitt prüfen** heißt: Es wurden keine vier Blattkanten sicher erkannt, das Foto ist unverändert. Am besten klappt es, wenn das ganze Blatt mit etwas Rand auf einem dunkleren Untergrund liegt.
+- Abschalten lässt sich das unter **Automatisch zuschneiden**.
 
 ## Gut zu wissen
 
